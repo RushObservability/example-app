@@ -3,6 +3,7 @@ const { trace, SpanStatusCode } = require('@opentelemetry/api');
 const { v4: uuidv4 } = require('uuid');
 
 const { metricsMiddleware } = require('./metrics');
+const { notify } = require('./peers');
 const { databaseSpanOptions, processDatabaseResult } = require('./mock-db');
 
 const tracer = trace.getTracer('payments');
@@ -204,6 +205,7 @@ app.post('/payments/charge', async (req, res) => {
   });
 
   console.log(`[payments] charge succeeded: ${txn.id} user=${user_id} amount=${amount}`);
+  await notify('payment_charged', { id: user_id }, { amount });
   res.status(201).json(txn);
 });
 
@@ -234,6 +236,7 @@ app.post('/payments/subscribe', async (req, res) => {
     subscriptions.set(user_id, sub);
     span.setAttributes({ 'subscription.status': 'active', 'subscription.id': sub.id });
     console.log(`[payments] free subscription created: ${sub.id} user=${user_id}`);
+    await notify('subscription_created', { id: user_id }, { plan });
     res.status(201).json(sub);
     return;
   }
@@ -296,6 +299,7 @@ app.post('/payments/subscribe', async (req, res) => {
   });
 
   console.log(`[payments] subscription created: ${sub.id} user=${user_id} plan=${plan}`);
+  await notify('subscription_created', { id: user_id }, { plan });
   res.status(201).json(sub);
 });
 

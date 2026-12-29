@@ -201,6 +201,8 @@ async function sendRequest() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: useEmptyTitle ? '' : randomTitle(),
+            cover_media_id: createdMediaIds.length > 0 && Math.random() < 0.5
+              ? createdMediaIds[Math.floor(Math.random() * createdMediaIds.length)] : undefined,
             content: `Content for: ${randomTitle()}. `.repeat(20 + Math.floor(Math.random() * 50)),
           }),
         });
@@ -309,9 +311,8 @@ async function sendRequest() {
           method: 'POST',
           headers: {
             'Content-Type': mimeTypes[Math.floor(Math.random() * mimeTypes.length)],
-            'Content-Length': String(Math.floor(Math.random() * 15000000)),
           },
-          body: 'simulated-file-data',
+          body: Buffer.alloc(1024 + Math.floor(Math.random() * 64000)),
         });
         if (res.ok) {
           try {

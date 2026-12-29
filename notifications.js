@@ -2,6 +2,7 @@ const express = require('express');
 const { trace, SpanStatusCode } = require('@opentelemetry/api');
 
 const { metricsMiddleware } = require('./metrics');
+const { getPreferences } = require('./peers');
 
 const tracer = trace.getTracer('notifications');
 
@@ -52,6 +53,15 @@ app.post('/notify', async (req, res) => {
     'notification.channel': channel,
     'notification.priority': event === 'article_deleted' ? 'high' : 'normal',
   });
+
+  const preferences = user?.id && await getPreferences(user.id);
+  if (preferences) {
+    span.setAttribute('notification.language', preferences.language);
+    if (preferences.notifications_enabled === false) {
+      span.setAttribute('notification.skipped', true);
+      return res.json({ status: 'skipped', reason: 'notifications_disabled' });
+    }
+  }
 
   // Simulate processing delay
   const baseDelay = 10 + Math.random() * 50;

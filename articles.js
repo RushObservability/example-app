@@ -3,6 +3,7 @@ const { trace, SpanStatusCode } = require('@opentelemetry/api');
 const { v4: uuidv4 } = require('uuid');
 
 const { metricsMiddleware } = require('./metrics');
+const { getMedia, getUser, notify } = require('./peers');
 const { databaseSpanOptions, processDatabaseResult } = require('./mock-db');
 
 const tracer = trace.getTracer('articles');
@@ -225,6 +226,14 @@ app.post('/articles', async (req, res) => {
       'feature_flags.v2_api': false,
     });
 
+    if (req.body.cover_media_id) {
+      const cover = await getMedia(req.body.cover_media_id);
+      if (cover?.media) {
+        article.cover_media_id = cover.media.id;
+        span.setAttribute('article.cover_media_id', cover.media.id);
+      }
+    }
+    await notify('article_created', user, { article });
     res.status(201).json(article);
   } catch (err) {
     if (err.internal) {
@@ -288,6 +297,8 @@ app.get('/articles/:id', async (req, res) => {
 
   try {
     await dbQuery('SELECT', 'articles');
+    const author = await getUser(article.owner_id);
+    if (author) span.setAttribute('article.author_role', author.role);
     span.setAttributes({ 'article.found': true, 'article.title': article.title });
     console.log(`[articles] get_article found id=${articleId} title="${article.title}" cached=${cached}`);
     res.json({ article });

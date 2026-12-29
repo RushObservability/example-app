@@ -3,18 +3,13 @@ const { trace, context, SpanStatusCode } = require('@opentelemetry/api');
 const { v4: uuidv4 } = require('uuid');
 
 const { metricsMiddleware } = require('./metrics');
+const { ARTICLES_URL, MEDIA_URL, PAYMENTS_URL, USERS_URL, notify } = require('./peers');
 
 const tracer = trace.getTracer('gateway');
 
 const app = express();
 app.use(express.json());
 app.use(metricsMiddleware);
-
-const ARTICLES_URL = process.env.ARTICLES_URL || 'http://localhost:3001';
-const NOTIFICATIONS_URL = process.env.NOTIFICATIONS_URL || 'http://localhost:3002';
-const USERS_URL = process.env.USERS_URL || 'http://localhost:3003';
-const PAYMENTS_URL = process.env.PAYMENTS_URL || 'http://localhost:3004';
-const MEDIA_URL = process.env.MEDIA_URL || 'http://localhost:3005';
 
 // Fake user database
 const USERS = [
@@ -134,23 +129,6 @@ app.post('/articles', async (req, res) => {
       dsSpan.setAttributes({ 'http.status_code': articlesRes.status, 'article.id': data.id, 'article.published': data.published });
       dsSpan.end();
       return { data, status: articlesRes.status };
-    });
-
-    // Call notifications service (child span, non-critical)
-    await tracer.startActiveSpan('downstream.notifications.send', async (notifySpan) => {
-      notifySpan.setAttributes({ 'http.method': 'POST', 'http.url': `${NOTIFICATIONS_URL}/notify`, 'downstream.service': 'notifications', 'notification.event': 'article_created' });
-      try {
-        console.log(`[gateway] notifying for article=${article.data.id} published=${article.data.published}`);
-        const notifyRes = await fetch(`${NOTIFICATIONS_URL}/notify`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ event: 'article_created', user, article: article.data }),
-        });
-        notifySpan.setAttributes({ 'http.status_code': notifyRes.status });
-      } catch (notifyErr) {
-        console.error(`[gateway] notification failed: ${notifyErr.message}`);
-      }
-      notifySpan.end();
     });
 
     res.status(clampStatus(article.status)).json(article.data);
@@ -283,20 +261,9 @@ app.delete('/articles/:id', async (req, res) => {
       return;
     }
 
-    // Notify about deletion (child span)
-    await tracer.startActiveSpan('downstream.notifications.send', async (notifySpan) => {
-      notifySpan.setAttributes({ 'downstream.service': 'notifications', 'notification.event': 'article_deleted' });
-      try {
-        const notifyRes = await fetch(`${NOTIFICATIONS_URL}/notify`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ event: 'article_deleted', user, article_id: req.params.id }),
-        });
-        notifySpan.setAttributes({ 'http.status_code': notifyRes.status });
-      } catch (e) {
-      }
-      notifySpan.end();
-    });
+    if (result.status < 300) {
+      await notify('article_deleted', user, { article_id: req.params.id });
+    }
 
     console.log(`[gateway] delete_article success id=${req.params.id}`);
     res.json({ deleted: true });
@@ -653,25 +620,8 @@ app.post('/payments/charge', async (req, res) => {
       const data = await payRes.json();
       dsSpan.setAttributes({ 'http.status_code': payRes.status, 'payment.status': data.status || 'unknown' });
       dsSpan.end();
-      return { data, status: payRes.status, ok: payRes.ok };
+      return { data, status: payRes.status };
     });
-
-    // Notify about payment (child span, non-critical)
-    if (result.ok) {
-      await tracer.startActiveSpan('downstream.notifications.send', async (notifySpan) => {
-        notifySpan.setAttributes({ 'downstream.service': 'notifications', 'notification.event': 'payment_charged' });
-        try {
-          const notifyRes = await fetch(`${NOTIFICATIONS_URL}/notify`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ event: 'payment_charged', user, amount: req.body.amount }),
-          });
-          notifySpan.setAttributes({ 'http.status_code': notifyRes.status });
-        } catch (e) {
-        }
-        notifySpan.end();
-      });
-    }
 
     console.log(`[gateway] payment_charge response status=${result.status}`);
     res.status(clampStatus(result.status)).json(result.data);
@@ -705,24 +655,8 @@ app.post('/payments/subscribe', async (req, res) => {
       const data = await payRes.json();
       dsSpan.setAttributes({ 'http.status_code': payRes.status });
       dsSpan.end();
-      return { data, status: payRes.status, ok: payRes.ok };
+      return { data, status: payRes.status };
     });
-
-    if (result.ok) {
-      await tracer.startActiveSpan('downstream.notifications.send', async (notifySpan) => {
-        notifySpan.setAttributes({ 'downstream.service': 'notifications', 'notification.event': 'subscription_created' });
-        try {
-          const notifyRes = await fetch(`${NOTIFICATIONS_URL}/notify`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ event: 'subscription_created', user, plan: req.body.plan }),
-          });
-          notifySpan.setAttributes({ 'http.status_code': notifyRes.status });
-        } catch (e) {
-        }
-        notifySpan.end();
-      });
-    }
 
     console.log(`[gateway] payment_subscribe response status=${result.status} plan=${req.body.plan}`);
     res.status(clampStatus(result.status)).json(result.data);
