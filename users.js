@@ -3,6 +3,7 @@ const { trace, SpanStatusCode } = require('@opentelemetry/api');
 const { v4: uuidv4 } = require('uuid');
 
 const { metricsMiddleware } = require('./metrics');
+const { getTransactions } = require('./peers');
 const { databaseSpanOptions, processDatabaseResult } = require('./mock-db');
 
 const tracer = trace.getTracer('users');
@@ -175,6 +176,9 @@ app.post('/users/login', async (req, res) => {
     hashSpan.setAttributes({ 'auth.hash_verified': true });
     hashSpan.end();
   });
+
+  const history = await getTransactions(user.id);
+  if (Array.isArray(history?.transactions)) span.setAttribute('user.recent_transactions', history.transactions.length);
 
   // Create session
   const sessionId = uuidv4();

@@ -3,6 +3,7 @@ const { trace, SpanStatusCode } = require('@opentelemetry/api');
 const { v4: uuidv4 } = require('uuid');
 
 const { metricsMiddleware } = require('./metrics');
+const { notify } = require('./peers');
 
 const tracer = trace.getTracer('media');
 
@@ -208,6 +209,7 @@ app.post('/media/upload', async (req, res) => {
 
   span.setAttributes({ 'media.id': mediaId, 'media.s3_key': s3Key });
   console.log(`[media] upload complete: ${mediaId} type=${mime} size=${size}`);
+  await notify('media_uploaded', { id: user_id }, { media_id: mediaId });
   res.status(201).json(media);
 });
 
